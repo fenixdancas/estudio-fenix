@@ -1645,7 +1645,7 @@ function visualizarContrato(id){
  }
  const student=db.students.find(row=>String(row.id)===String(id));if(!student)return;
  const model=CONTRACT_MODELS[contractModelKey(student)];
- openM("Contrato de prestação de serviços",`<div class="contract-header"><p><strong>Aluna:</strong> ${esc(student.nome)}</p><p><strong>E-mail:</strong> ${esc(student.email||"Não cadastrado")}</p><p><strong>Modelo:</strong> ${esc(model.label)}</p></div><div class="contract">${esc(model.text)}</div><div class="panel" style="margin-top:16px"><p class="small muted" data-contract-note role="status">Consultando aceite...</p><div class="actions" style="margin-top:14px"><button type="button" class="btn" data-contract-send>Enviar contrato por e-mail</button></div><details style="margin-top:16px"><summary>Histórico de contratos</summary><div data-contract-history></div></details></div>`);
+ openM("Contrato de prestação de serviço",`<div class="contract-header"><p><strong>Aluna:</strong> ${esc(student.nome)}</p><p><strong>E-mail:</strong> ${esc(student.email||"Não cadastrado")}</p><p><strong>Modelo:</strong> ${esc(model.label)}</p></div><div class="contract">${esc(model.text)}</div><div class="panel" style="margin-top:16px"><p class="small muted" data-contract-note role="status">Consultando aceite...</p><div class="actions" style="margin-top:14px"><button type="button" class="btn" data-contract-send>Enviar contrato por e-mail</button></div><details style="margin-top:16px"><summary>Histórico de contratos</summary><div data-contract-history></div></details></div>`);
  const box=document.getElementById("modalbox");
  const button=box.querySelector("[data-contract-send]");
  const note=box.querySelector("[data-contract-note]");
