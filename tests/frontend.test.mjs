@@ -30,7 +30,11 @@ test('Trancada enrollment keeps history and stops new monthly charges',async()=>
   await t.a.loadSupabaseDb();
   assert.equal(t.a.db.students[0].status,'trancada');
   assert.deepEqual(client.tables.financeiro.filter(p=>p.aluna_id===ids.student).map(p=>({comp:p.descricao,status:p.status,venc:p.vencimento})),[{comp:prior,status:'em_aberto',venc:prior+'-20'}]);
-  t.a.view='alunos';t.a.render();assert.match(t.w.document.getElementById('studentTable').textContent,/Trancada/);
+  t.a.view='alunos';t.a.render();
+  const table=t.w.document.getElementById('studentTable');
+  assert.doesNotMatch(table.textContent,/Trancada/);
+  t.w.document.getElementById('studentTab-trancada').click();
+  assert.match(table.textContent,/Trancada/);
   t.a.novaMatricula(t.a.db.students[0].id);const form=t.w.document.getElementById('studentForm');
   assert.equal(form.elements.status.value,'trancada');assert([...form.elements.status.options].some(option=>option.value==='trancada'&&option.textContent==='Trancada'));
   await form.onsubmit({preventDefault(){},currentTarget:form});assert.equal(client.tables.alunas[0].status,'trancada');
