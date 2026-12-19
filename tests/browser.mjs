@@ -89,6 +89,15 @@ try{
   assert.deepEqual(duesVisibility,[[true,true],[false,true],[false,true]]);
 
   await page.locator('button[data-view="alunos"]').click();
+  await page.locator('#studentRenewalFilter').selectOption('pendente');
+  await page.getByRole('button',{name:'Confirmar rematrícula de Aluna A',exact:true}).click();
+  await page.locator('#studentTable').getByText('Aluna A',{exact:true}).waitFor({state:'hidden'});
+  await page.evaluate(async()=>{await loadSupabaseDb();go('alunos');});
+  await page.locator('#studentRenewalFilter').selectOption('confirmada');
+  await page.locator('#studentTable').getByText('Confirmada',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Voltar para pendente de Aluna A',exact:true}).click();
+  await page.locator('#studentTable').getByText('Aluna A',{exact:true}).waitFor({state:'hidden'});
+  await page.locator('#studentRenewalFilter').selectOption('todas');
   await page.screenshot({path:path.join(root,`test-results/alunas-${viewport.width}.png`),fullPage:true});
   const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1);assert.equal(overflow,false,'No page-wide horizontal overflow');
   await page.locator('button[data-view="financeiro"]').click();

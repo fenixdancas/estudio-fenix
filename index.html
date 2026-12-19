@@ -310,6 +310,8 @@ const DEFAULT = {
 let db = structuredClone(DEFAULT);
 let session = null, view = "painel", sessionEpoch = 0;
 let alunosAba = "ativo";
+let rematriculaFiltro = "todas";
+const REMATRICULA_ANO = 2027;
 let mensalidadesMes = null, contasMes = null, experimentaisAba = "proximas", outrosRecebimentosMes = null;
 let presencaTurma = "todas", presencaMes = null;
 let supabaseClient = null;
@@ -1016,7 +1018,7 @@ painel:()=>{
  interessadas:()=>head("Interessadas","Registre quem pediu informações e acompanhe o retorno.",'<button class="btn primary" onclick="novaInteressada()">＋ Novo contato</button>')+
  `<div class="panel"><div id="interessadasTabs" class="month-tabs" role="tablist" aria-label="Situação das interessadas"></div><div class="toolbar"><input id="interessadaSearch" class="search" placeholder="Buscar nome, celular, modalidade ou origem"><span id="interessadasCount" class="muted"></span></div><div id="interessadasTable" role="tabpanel"></div></div>`,
 alunos:()=>head("Alunos","Cadastros, fichas, saúde, contrato e histórico.",session?.tipo==="teacher"?"":`<div class="actions"><button class="btn" onclick="verMatriculasExcluidas()">Matrículas excluídas</button><button class="btn primary" onclick="novaMatricula()">＋ Nova matrícula</button></div>`)+
- `<div class="panel"><div id="studentTabs" class="month-tabs" role="tablist" aria-label="Situação da matrícula"></div><div class="toolbar"><input id="studentSearch" class="search" placeholder="Buscar por nome ou WhatsApp"><span id="studentCount" class="muted"></span></div><div id="studentTable" role="tabpanel"></div></div>`,
+ `<div class="panel"><div id="studentTabs" class="month-tabs" role="tablist" aria-label="Situação da matrícula"></div><div class="toolbar"><input id="studentSearch" class="search" placeholder="Buscar por nome ou WhatsApp">${session?.tipo==="admin"?`<label id="studentRenewalFilterLabel">Rematrícula ${REMATRICULA_ANO} <select id="studentRenewalFilter"><option value="todas">Todas</option><option value="pendente">Pendentes</option><option value="confirmada">Confirmadas</option></select></label>`:""}<span id="studentCount" class="muted"></span></div><div id="studentTable" role="tabpanel"></div></div>`,
 professores:()=>head("Professores","Cadastro dos professores e classes vinculadas.",`<button class="btn primary" onclick="novoProfessor()">＋ Novo professor</button>`)+
  `<div class="panel"><table><tr><th>Nome</th><th>Contato</th><th>Classes</th><th></th></tr>${uniqueTeachers().map(t=>`<tr><td><div style="display:flex;align-items:center;gap:10px">${t.foto?`<img class="avatar-img" src="${safePhoto(t.foto)}" alt="">`:`<div class="avatar">${esc((t.apelido||t.nome||"P").slice(0,1).toUpperCase())}</div>`}<strong>${esc(t.apelido||t.nome)}</strong></div></td><td>${esc(t.fone||"—")}</td><td>${db.classes.filter(c=>(t._teacherIds||[t.id]).some(id=>teacherIdMatches(c.profId,id))).map(c=>esc(c.nome)).filter((v,i,a)=>a.indexOf(v)===i).join(", ")||"—"}</td><td><button class="btn" onclick="novoProfessor(${t.id})">Abrir cadastro</button></td></tr>`).join("")||tableEmpty(4)}</table></div>`,
 turmas:()=>{const cs=visibleClasses();return head("Turmas","Modalidade, dias, horários e professora responsável.",session?.tipo==="teacher"?"":`<button class="btn primary" onclick="novaTurma()">＋ Nova turma</button>`)+
@@ -1115,6 +1117,8 @@ function bind(){
  if(view==="alunos"){
   const input=document.getElementById("studentSearch");
   const tabs=document.getElementById("studentTabs"), table=document.getElementById("studentTable");
+  const filter=document.getElementById("studentRenewalFilter");
+  if(filter)filter.value=rematriculaFiltro;
   const draw=()=>{
    const q=input.value.trim().toLowerCase();
    const matching=visibleStudents().filter(s=>(s.nome+" "+(s.fone||"")+" "+(s.numeroMatricula||"")).toLowerCase().includes(q));
@@ -1124,14 +1128,28 @@ function bind(){
     `<button id="studentTab-${key}" type="button" role="tab" aria-selected="${alunosAba===key}" aria-controls="studentTable" class="month-tab ${alunosAba===key?'active':''}" data-student-tab="${key}">${label} <span>${groups[key].length}</span></button>`
    ).join('');
    table.setAttribute('aria-labelledby','studentTab-'+alunosAba);
-   const a=groups[alunosAba];
+   const showRenewal=!!filter&&alunosAba==="ativo";
+   if(filter)document.getElementById("studentRenewalFilterLabel").style.display=showRenewal?"":"none";
+   const a=showRenewal&&rematriculaFiltro!=="todas"
+    ?groups.ativo.filter(student=>Boolean(student.rematriculas?.[REMATRICULA_ANO])===(rematriculaFiltro==="confirmada"))
+    :groups[alunosAba];
    document.getElementById('studentCount').textContent=`${a.length} ${a.length===1?'matrícula':'matrículas'}`;
-  document.getElementById("studentTable").innerHTML=session?.tipo==="teacher"?`<table><tr><th>Matrícula</th><th>Foto</th><th>Nome</th><th>Contato</th><th>Responsável</th><th>Turma</th><th>Status</th><th></th></tr>${a.filter(teacherOwnsStudent).map(s=>{const status=matriculaStatusInfo(s.status);return `<tr><td><strong>${esc(s.numeroMatricula||"—")}</strong></td><td>${s.foto?`<img class="avatar-img" src="${safePhoto(s.foto)}" alt="">`:`<div class="avatar">${esc((s.nome||"A").slice(0,1).toUpperCase())}</div>`}</td><td><strong>${esc(s.nome)}</strong></td><td>${esc(s.fone||"—")}</td><td>${esc(s.respNome||"—")}</td><td>${esc((Array.isArray(s.turmaIds)?s.turmaIds:(s.turmaId?[s.turmaId]:[])).map(id=>db.classes.find(c=>c.id==id)?.nome).filter(Boolean).join(", ")||"—")}</td><td><span class="badge ${status.badge}">${status.label}</span></td><td><button class="btn" onclick="abrirAluno(${s.id})">Abrir ficha</button></td></tr>`}).join("")||tableEmpty(8)}</table>`:`<table><tr><th>Matrícula</th><th>Foto</th><th>Nome</th><th>Contato</th><th>Responsável</th><th>Turma</th><th>Mensalidade</th><th>Status</th><th></th></tr>${a.map(s=>{const status=matriculaStatusInfo(s.status);return `<tr><td><strong>${esc(s.numeroMatricula||"—")}</strong></td><td>${s.foto?`<img class="avatar-img" src="${safePhoto(s.foto)}" alt="">`:`<div class="avatar">${esc((s.nome||"A").slice(0,1).toUpperCase())}</div>`}</td><td><strong>${esc(s.nome)}</strong></td><td>${esc(s.fone||"—")}</td><td>${esc(s.respNome||"—")}</td><td>${esc((Array.isArray(s.turmaIds)?s.turmaIds:(s.turmaId?[s.turmaId]:[])).map(id=>db.classes.find(c=>c.id==id)?.nome).filter(Boolean).join(", ")||"—")}</td><td>${s.mensalidade==null?"Não informada":s.mensalidade==="VIP"?"VIP":money(s.mensalidade)}</td><td><span class="badge ${status.badge}">${status.label}</span></td><td><button class="btn" onclick="abrirAluno(${s.id})">Abrir ficha</button> <button class="btn" onclick="visualizarContrato(${s.id})">Ver contrato</button></td></tr>`}).join("")||tableEmpty(9)}</table>`;
+  document.getElementById("studentTable").innerHTML=session?.tipo==="teacher"?`<table><tr><th>Matrícula</th><th>Foto</th><th>Nome</th><th>Contato</th><th>Responsável</th><th>Turma</th><th>Status</th><th></th></tr>${a.filter(teacherOwnsStudent).map(s=>{const status=matriculaStatusInfo(s.status);return `<tr><td><strong>${esc(s.numeroMatricula||"—")}</strong></td><td>${s.foto?`<img class="avatar-img" src="${safePhoto(s.foto)}" alt="">`:`<div class="avatar">${esc((s.nome||"A").slice(0,1).toUpperCase())}</div>`}</td><td><strong>${esc(s.nome)}</strong></td><td>${esc(s.fone||"—")}</td><td>${esc(s.respNome||"—")}</td><td>${esc((Array.isArray(s.turmaIds)?s.turmaIds:(s.turmaId?[s.turmaId]:[])).map(id=>db.classes.find(c=>c.id==id)?.nome).filter(Boolean).join(", ")||"—")}</td><td><span class="badge ${status.badge}">${status.label}</span></td><td><button class="btn" onclick="abrirAluno(${s.id})">Abrir ficha</button></td></tr>`}).join("")||tableEmpty(8)}</table>`:`<table><tr><th>Matrícula</th><th>Foto</th><th>Nome</th><th>Contato</th><th>Responsável</th><th>Turma</th><th>Mensalidade</th><th>Status</th>${showRenewal?`<th>Rematrícula ${REMATRICULA_ANO}</th>`:""}<th></th></tr>${a.map(s=>{const status=matriculaStatusInfo(s.status);return `<tr><td><strong>${esc(s.numeroMatricula||"—")}</strong></td><td>${s.foto?`<img class="avatar-img" src="${safePhoto(s.foto)}" alt="">`:`<div class="avatar">${esc((s.nome||"A").slice(0,1).toUpperCase())}</div>`}</td><td><strong>${esc(s.nome)}</strong></td><td>${esc(s.fone||"—")}</td><td>${esc(s.respNome||"—")}</td><td>${esc((Array.isArray(s.turmaIds)?s.turmaIds:(s.turmaId?[s.turmaId]:[])).map(id=>db.classes.find(c=>c.id==id)?.nome).filter(Boolean).join(", ")||"—")}</td><td>${s.mensalidade==null?"Não informada":s.mensalidade==="VIP"?"VIP":money(s.mensalidade)}</td><td><span class="badge ${status.badge}">${status.label}</span></td>${showRenewal?rematriculaCell(s):""}<td><button class="btn" onclick="abrirAluno(${s.id})">Abrir ficha</button> <button class="btn" onclick="visualizarContrato(${s.id})">Ver contrato</button></td></tr>`}).join("")||tableEmpty(showRenewal?10:9)}</table>`;
   };
   tabs.onclick=event=>{
    const button=event.target.closest("[data-student-tab]");if(!button)return;
    alunosAba=button.dataset.studentTab;draw();document.getElementById("studentTab-"+alunosAba)?.focus();
   };
+  if(filter){
+   filter.onchange=()=>{rematriculaFiltro=filter.value;draw();};
+   table.onclick=async event=>{
+    const button=event.target.closest("[data-renew-student]");
+    if(!button||button.disabled)return;
+    button.disabled=true;
+    try{await alternarRematricula(button.dataset.renewStudent);}
+    finally{if(table.isConnected)draw();}
+   };
+  }
   input.oninput=draw;draw();
  }
  if(view==="busca"){
@@ -1587,6 +1605,36 @@ function novoOutroRecebimento(id,origemInicial=null,competenciaInicial=null){
  };
 }
 const matriculasEmAlteracao=new Set();
+function rematriculaCell(student){
+ const date=student.rematriculas?.[REMATRICULA_ANO];
+ const badge=date?`<span class="badge ok">Confirmada</span> <span class="small muted">${esc(dateBR(date))}</span>`:'<span class="badge pending">Pendente</span>';
+ const action=date?"Voltar para pendente":"Confirmar rematrícula";
+ return `<td>${badge}<div><button type="button" class="btn" data-renew-student="${esc(student.id)}" aria-label="${action} de ${esc(student.nome)}" ${matriculasEmAlteracao.has(student.id)?"disabled":""}>${action}</button></div></td>`;
+}
+async function alternarRematricula(id){
+ requireAdmin();
+ const student=db.students.find(row=>String(row.id)===String(id));
+ if(!student||student.matriculaExcluidaEm||matriculaStatusKey(student.status)!=="ativo"||matriculasEmAlteracao.has(student.id))return;
+ if(syncPromise||hasPendingChanges()){alert("Aguarde o salvamento das alterações antes de registrar a rematrícula.");return;}
+ const row=clone(student);
+ const confirmed=Boolean(row.rematriculas?.[REMATRICULA_ANO]);
+ row.rematriculas={...row.rematriculas};
+ if(confirmed)delete row.rematriculas[REMATRICULA_ANO];
+ else row.rematriculas[REMATRICULA_ANO]=nowISO();
+ matriculasEmAlteracao.add(student.id);
+ try{
+  await saveRecord("students",row);
+  const current=db.students.find(item=>item.id===student.id);
+  if(current&&Number(current._version||0)<=row._version){
+   Object.assign(current,row);
+   baseline["students:"+row.id]=JSON.stringify(current);
+   saveLocalOnly();
+  }
+  log(confirmed?"Rematrícula voltou a pendente":"Rematrícula confirmada",student.nome+" · "+REMATRICULA_ANO);
+  setSaveStatus("Salvo no banco","ok");
+ }catch(err){setSaveStatus("Não salvo: "+err.message,"bad");alert("Não foi possível registrar a rematrícula: "+err.message);}
+ finally{matriculasEmAlteracao.delete(student.id);}
+}
 async function alterarExclusaoMatricula(id,restaurar=false){
  requireAdmin();const student=db.students.find(s=>s.id==id);if(!student||matriculasEmAlteracao.has(id))return;
  if(!restaurar&&!confirm('Excluir a matrícula de '+student.nome+'? Ela sairá das listas e das turmas. O histórico financeiro será mantido e a matrícula poderá ser restaurada.'))return;
