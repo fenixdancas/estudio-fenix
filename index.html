@@ -309,6 +309,7 @@ const DEFAULT = {
 
 let db = structuredClone(DEFAULT);
 let session = null, view = "painel", sessionEpoch = 0;
+let alunosAba = "ativo";
 let mensalidadesMes = null, contasMes = null, experimentaisAba = "proximas", outrosRecebimentosMes = null;
 let presencaTurma = "todas", presencaMes = null;
 let supabaseClient = null;
@@ -465,7 +466,12 @@ function rotuloMesMensalidade(month){
 }
 function selecionarMesMensalidade(month){mensalidadesMes=month;render();}
 function mensalidadesPanel(){
- const rows=db.payments.filter(p=>!p.outroRecebimento&&!financePartnerMonthly(p)&&!financeCheckin(p)&&financeStatus(p)!=='cancelado');
+ const studentsById=new Map(db.students.map(student=>[String(student.id),student]));
+ const rows=db.payments.filter(p=>{
+  if(p.outroRecebimento||financePartnerMonthly(p)||financeCheckin(p)||financeStatus(p)==='cancelado')return false;
+  const student=studentsById.get(String(p.studentId));
+  return !student||!financePending(p)||(!student.matriculaExcluidaEm&&matriculaStatusKey(student.status)==='ativo');
+ });
  const monthKeys=[...new Set(rows.map(mesMensalidade))].sort((a,b)=>a==='sem-data'?1:b==='sem-data'?-1:b.localeCompare(a));
  const currentMonth=nowISO().slice(0,7);
  if(mensalidadesMes!=='todos'&&!monthKeys.includes(mensalidadesMes))mensalidadesMes=monthKeys.includes(currentMonth)?currentMonth:(monthKeys[0]||currentMonth);
@@ -968,6 +974,9 @@ function visibleClasses(){
 function visibleStudents(){
  return byName(db.students.filter(s=>!s.matriculaExcluidaEm&&(session?.tipo!=="teacher"||teacherOwnsStudent(s))));
 }
+function matriculaStatusKey(status){
+ return status==='inativo'||status==='trancada'?status:'ativo';
+}
 function matriculaStatusInfo(status){
  if(status==='trancada')return {label:'Trancada',badge:'pending'};
  if(status==='inativo')return {label:'Inativa',badge:'neutral'};
@@ -1007,7 +1016,7 @@ painel:()=>{
  interessadas:()=>head("Interessadas","Registre quem pediu informações e acompanhe o retorno.",'<button class="btn primary" onclick="novaInteressada()">＋ Novo contato</button>')+
  `<div class="panel"><div id="interessadasTabs" class="month-tabs" role="tablist" aria-label="Situação das interessadas"></div><div class="toolbar"><input id="interessadaSearch" class="search" placeholder="Buscar nome, celular, modalidade ou origem"><span id="interessadasCount" class="muted"></span></div><div id="interessadasTable" role="tabpanel"></div></div>`,
 alunos:()=>head("Alunos","Cadastros, fichas, saúde, contrato e histórico.",session?.tipo==="teacher"?"":`<div class="actions"><button class="btn" onclick="verMatriculasExcluidas()">Matrículas excluídas</button><button class="btn primary" onclick="novaMatricula()">＋ Nova matrícula</button></div>`)+
- `<div class="panel"><div class="toolbar"><input id="studentSearch" class="search" placeholder="Buscar por nome ou WhatsApp"><span class="muted">${visibleStudents().length} aluno(s)</span></div><div id="studentTable"></div></div>`,
+ `<div class="panel"><div id="studentTabs" class="month-tabs" role="tablist" aria-label="Situação da matrícula"></div><div class="toolbar"><input id="studentSearch" class="search" placeholder="Buscar por nome ou WhatsApp"><span id="studentCount" class="muted"></span></div><div id="studentTable" role="tabpanel"></div></div>`,
 professores:()=>head("Professores","Cadastro dos professores e classes vinculadas.",`<button class="btn primary" onclick="novoProfessor()">＋ Novo professor</button>`)+
  `<div class="panel"><table><tr><th>Nome</th><th>Contato</th><th>Classes</th><th></th></tr>${uniqueTeachers().map(t=>`<tr><td><div style="display:flex;align-items:center;gap:10px">${t.foto?`<img class="avatar-img" src="${safePhoto(t.foto)}" alt="">`:`<div class="avatar">${esc((t.apelido||t.nome||"P").slice(0,1).toUpperCase())}</div>`}<strong>${esc(t.apelido||t.nome)}</strong></div></td><td>${esc(t.fone||"—")}</td><td>${db.classes.filter(c=>(t._teacherIds||[t.id]).some(id=>teacherIdMatches(c.profId,id))).map(c=>esc(c.nome)).filter((v,i,a)=>a.indexOf(v)===i).join(", ")||"—"}</td><td><button class="btn" onclick="novoProfessor(${t.id})">Abrir cadastro</button></td></tr>`).join("")||tableEmpty(4)}</table></div>`,
 turmas:()=>{const cs=visibleClasses();return head("Turmas","Modalidade, dias, horários e professora responsável.",session?.tipo==="teacher"?"":`<button class="btn primary" onclick="novaTurma()">＋ Nova turma</button>`)+
@@ -1105,8 +1114,25 @@ function bind(){
  if(view==='interessadas')bindInterested();
  if(view==="alunos"){
   const input=document.getElementById("studentSearch");
-  const draw=()=>{let q=(input.value||"").toLowerCase();let a=visibleStudents().filter(s=>(s.nome+" "+(s.fone||"")+" "+(s.numeroMatricula||"")).toLowerCase().includes(q));
-  document.getElementById("studentTable").innerHTML=session?.tipo==="teacher"?`<table><tr><th>Matrícula</th><th>Foto</th><th>Nome</th><th>Contato</th><th>Responsável</th><th>Turma</th><th>Status</th><th></th></tr>${a.filter(teacherOwnsStudent).map(s=>{const status=matriculaStatusInfo(s.status);return `<tr><td><strong>${esc(s.numeroMatricula||"—")}</strong></td><td>${s.foto?`<img class="avatar-img" src="${safePhoto(s.foto)}" alt="">`:`<div class="avatar">${esc((s.nome||"A").slice(0,1).toUpperCase())}</div>`}</td><td><strong>${esc(s.nome)}</strong></td><td>${esc(s.fone||"—")}</td><td>${esc(s.respNome||"—")}</td><td>${esc((Array.isArray(s.turmaIds)?s.turmaIds:(s.turmaId?[s.turmaId]:[])).map(id=>db.classes.find(c=>c.id==id)?.nome).filter(Boolean).join(", ")||"—")}</td><td><span class="badge ${status.badge}">${status.label}</span></td><td><button class="btn" onclick="abrirAluno(${s.id})">Abrir ficha</button></td></tr>`}).join("")||tableEmpty(8)}</table>`:`<table><tr><th>Matrícula</th><th>Foto</th><th>Nome</th><th>Contato</th><th>Responsável</th><th>Turma</th><th>Mensalidade</th><th>Status</th><th></th></tr>${a.map(s=>{const status=matriculaStatusInfo(s.status);return `<tr><td><strong>${esc(s.numeroMatricula||"—")}</strong></td><td>${s.foto?`<img class="avatar-img" src="${safePhoto(s.foto)}" alt="">`:`<div class="avatar">${esc((s.nome||"A").slice(0,1).toUpperCase())}</div>`}</td><td><strong>${esc(s.nome)}</strong></td><td>${esc(s.fone||"—")}</td><td>${esc(s.respNome||"—")}</td><td>${esc((Array.isArray(s.turmaIds)?s.turmaIds:(s.turmaId?[s.turmaId]:[])).map(id=>db.classes.find(c=>c.id==id)?.nome).filter(Boolean).join(", ")||"—")}</td><td>${s.mensalidade==null?"Não informada":s.mensalidade==="VIP"?"VIP":money(s.mensalidade)}</td><td><span class="badge ${status.badge}">${status.label}</span></td><td><button class="btn" onclick="abrirAluno(${s.id})">Abrir ficha</button> <button class="btn" onclick="visualizarContrato(${s.id})">Ver contrato</button></td></tr>`}).join("")||tableEmpty(9)}</table>`};input.oninput=draw;draw();
+  const tabs=document.getElementById("studentTabs"), table=document.getElementById("studentTable");
+  const draw=()=>{
+   const q=input.value.trim().toLowerCase();
+   const matching=visibleStudents().filter(s=>(s.nome+" "+(s.fone||"")+" "+(s.numeroMatricula||"")).toLowerCase().includes(q));
+   const groups={ativo:[],inativo:[],trancada:[]};
+   for(const student of matching)groups[matriculaStatusKey(student.status)].push(student);
+   tabs.innerHTML=[['ativo','Ativas'],['inativo','Inativas'],['trancada','Trancadas']].map(([key,label])=>
+    `<button id="studentTab-${key}" type="button" role="tab" aria-selected="${alunosAba===key}" aria-controls="studentTable" class="month-tab ${alunosAba===key?'active':''}" data-student-tab="${key}">${label} <span>${groups[key].length}</span></button>`
+   ).join('');
+   table.setAttribute('aria-labelledby','studentTab-'+alunosAba);
+   const a=groups[alunosAba];
+   document.getElementById('studentCount').textContent=`${a.length} ${a.length===1?'matrícula':'matrículas'}`;
+  document.getElementById("studentTable").innerHTML=session?.tipo==="teacher"?`<table><tr><th>Matrícula</th><th>Foto</th><th>Nome</th><th>Contato</th><th>Responsável</th><th>Turma</th><th>Status</th><th></th></tr>${a.filter(teacherOwnsStudent).map(s=>{const status=matriculaStatusInfo(s.status);return `<tr><td><strong>${esc(s.numeroMatricula||"—")}</strong></td><td>${s.foto?`<img class="avatar-img" src="${safePhoto(s.foto)}" alt="">`:`<div class="avatar">${esc((s.nome||"A").slice(0,1).toUpperCase())}</div>`}</td><td><strong>${esc(s.nome)}</strong></td><td>${esc(s.fone||"—")}</td><td>${esc(s.respNome||"—")}</td><td>${esc((Array.isArray(s.turmaIds)?s.turmaIds:(s.turmaId?[s.turmaId]:[])).map(id=>db.classes.find(c=>c.id==id)?.nome).filter(Boolean).join(", ")||"—")}</td><td><span class="badge ${status.badge}">${status.label}</span></td><td><button class="btn" onclick="abrirAluno(${s.id})">Abrir ficha</button></td></tr>`}).join("")||tableEmpty(8)}</table>`:`<table><tr><th>Matrícula</th><th>Foto</th><th>Nome</th><th>Contato</th><th>Responsável</th><th>Turma</th><th>Mensalidade</th><th>Status</th><th></th></tr>${a.map(s=>{const status=matriculaStatusInfo(s.status);return `<tr><td><strong>${esc(s.numeroMatricula||"—")}</strong></td><td>${s.foto?`<img class="avatar-img" src="${safePhoto(s.foto)}" alt="">`:`<div class="avatar">${esc((s.nome||"A").slice(0,1).toUpperCase())}</div>`}</td><td><strong>${esc(s.nome)}</strong></td><td>${esc(s.fone||"—")}</td><td>${esc(s.respNome||"—")}</td><td>${esc((Array.isArray(s.turmaIds)?s.turmaIds:(s.turmaId?[s.turmaId]:[])).map(id=>db.classes.find(c=>c.id==id)?.nome).filter(Boolean).join(", ")||"—")}</td><td>${s.mensalidade==null?"Não informada":s.mensalidade==="VIP"?"VIP":money(s.mensalidade)}</td><td><span class="badge ${status.badge}">${status.label}</span></td><td><button class="btn" onclick="abrirAluno(${s.id})">Abrir ficha</button> <button class="btn" onclick="visualizarContrato(${s.id})">Ver contrato</button></td></tr>`}).join("")||tableEmpty(9)}</table>`;
+  };
+  tabs.onclick=event=>{
+   const button=event.target.closest("[data-student-tab]");if(!button)return;
+   alunosAba=button.dataset.studentTab;draw();document.getElementById("studentTab-"+alunosAba)?.focus();
+  };
+  input.oninput=draw;draw();
  }
  if(view==="busca"){
   const input=document.getElementById("globalSearch"), out=document.getElementById("searchResults");
@@ -1582,7 +1608,7 @@ function verMatriculasExcluidas(){
 function novaMensalidade(){
  requireAdmin();
  if(!db.students.length){alert("Cadastre uma aluna primeiro.");return}
- const students=visibleStudents();if(!students.length){alert("Cadastre uma aluna primeiro.");return;}let s=students[0];
+ const students=visibleStudents().filter(student=>matriculaStatusKey(student.status)==="ativo");if(!students.length){alert("Nenhuma matrícula ativa disponível.");return;}let s=students[0];
  openM("Nova mensalidade",`<form id="payForm" class="form-grid">
  <div class="field full"><label>Aluno *</label><select name="studentId" id="payStudent">${students.map(x=>`<option value="${x.id}">${esc(x.nome)}</option>`).join("")}</select></div>
  <div class="field"><label>Competência *</label><input type="month" name="comp" value="${nowISO().slice(0,7)}" required></div>

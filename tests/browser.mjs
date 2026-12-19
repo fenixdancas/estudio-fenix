@@ -49,8 +49,11 @@ try{
   await page.locator('button[data-view="aniversarios"]').click();await page.getByRole('button',{name:'＋ Nova comemoração'}).click();await page.locator('#commForm [name="nome"]').fill('Dia da dança');await page.locator('#commForm [name="data"]').fill('2026-10-11');await page.getByRole('button',{name:'Salvar comemoração',exact:true}).click();await page.locator('#modal').waitFor({state:'hidden'});
   await page.locator('button[data-view="presenca"]').click();await page.getByRole('button',{name:'＋ Registrar presença'}).click();await page.locator('#attForm select[name^="status_"]').selectOption('Falta justificada');await page.getByRole('button',{name:'Salvar presença',exact:true}).click();await page.locator('#modal').waitFor({state:'hidden'});
   await page.locator('button[data-view="alunos"]').click();await page.getByRole('button',{name:'Abrir ficha',exact:true}).first().click();await page.locator('#mensalidadeOpcao').selectOption('500');await page.locator('#studentForm [name="nome"]').fill('Aluna A');await page.locator('#studentForm [name="nasc"]').fill('2000-01-01');await page.locator('#studentForm [name="fone"]').fill('11900000000');await page.getByRole('button',{name:'Salvar matrícula',exact:true}).click();await page.getByText('Contrato de prestação de serviço',{exact:true}).waitFor();await page.getByRole('button',{name:'Fechar',exact:true}).click();assert(await page.getByText('R$ 500,00',{exact:true}).isVisible());
-  await page.getByRole('button',{name:'Abrir ficha',exact:true}).first().click();assert(await page.locator('#studentStatus option[value="trancada"]').count()===1);await page.locator('#studentStatus').selectOption('trancada');await page.getByRole('button',{name:'Salvar matrícula',exact:true}).click();await page.getByRole('button',{name:'Fechar',exact:true}).click();assert(await page.locator('#studentTable').getByText('Trancada',{exact:true}).isVisible());
+  await page.getByRole('button',{name:'Abrir ficha',exact:true}).first().click();assert(await page.locator('#studentStatus option[value="trancada"]').count()===1);await page.locator('#studentStatus').selectOption('trancada');await page.getByRole('button',{name:'Salvar matrícula',exact:true}).click();await page.getByRole('button',{name:'Fechar',exact:true}).click();assert.equal(await page.locator('#studentTable').getByText('Aluna A',{exact:true}).count(),0);
+  await page.getByRole('tab',{name:/^Trancadas/}).click();
+  assert(await page.locator('#studentTable').getByText('Trancada',{exact:true}).isVisible());
   await page.getByRole('button',{name:'Abrir ficha',exact:true}).first().click();await page.locator('#studentStatus').selectOption('ativo');await page.getByRole('button',{name:'Salvar matrícula',exact:true}).click();await page.getByRole('button',{name:'Fechar',exact:true}).click();
+  await page.getByRole('tab',{name:/^Ativas/}).click();
   // Independent reload: persisted mocked database is retained in test context, no app cache shortcuts.
   await page.evaluate(async()=>{await loadSupabaseDb();go('alunos');});assert(await page.getByText('R$ 500,00',{exact:true}).isVisible());
   await page.locator('button[data-view="mensalidades"]').click();await page.getByRole('button',{name:'＋ Nova mensalidade',exact:true}).click();
@@ -65,6 +68,26 @@ try{
   await page.getByRole('button',{name:'Salvar datas',exact:true}).click();await page.locator('#modal').waitFor({state:'hidden'});
   await page.evaluate(async()=>{await loadSupabaseDb();go('mensalidades');});
   assert(await page.getByText('05/10/2026',{exact:true}).isVisible());assert(await page.getByText('20/10/2026',{exact:true}).isVisible());
+  const duesVisibility=await page.evaluate(()=>{
+    const student=db.students.find(row=>row.nome==='Aluna A');
+    const paid=db.payments.find(row=>row.studentId===student.id&&row.comp==='2026-10'&&row.pago);
+    const previous=student.status;
+    db.payments.push({...paid,aluno:'Mensalidade pendente de teste',pago:false,_status:'em_aberto'});
+    const counts=[];
+    try{
+      for(const status of ['ativo','inativo','trancada']){
+        student.status=status;
+        const html=mensalidadesPanel();
+        counts.push([html.includes('Mensalidade pendente de teste'),html.includes('05/10/2026')]);
+      }
+      return counts;
+    }finally{
+      student.status=previous;
+      db.payments.pop();
+    }
+  });
+  assert.deepEqual(duesVisibility,[[true,true],[false,true],[false,true]]);
+
   await page.locator('button[data-view="alunos"]').click();
   await page.screenshot({path:path.join(root,`test-results/alunas-${viewport.width}.png`),fullPage:true});
   const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1);assert.equal(overflow,false,'No page-wide horizontal overflow');
